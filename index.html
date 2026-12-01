@@ -53,11 +53,6 @@ kbd{font:700 .7rem var(--font);border:1px solid currentColor;border-radius:6px;p
 
 .chip{font:700 .72rem var(--font);padding:.05em .65em;border-radius:999px;background:var(--tint);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
 .btn.on{border-color:var(--accent);color:var(--accent);background:var(--tint)}
-.btn.del{border-color:color-mix(in srgb,var(--error,#dc2626) 45%,var(--bd));color:var(--error,#dc2626)}
-.btn.del:hover{border-color:var(--error,#dc2626);color:var(--error,#dc2626)}
-.btn.dang{background:var(--error,#dc2626);border-color:transparent;color:#fff}
-.btn.dang:hover{color:#fff;border-color:transparent}
-.ic.del{color:var(--error,#dc2626);--a2:#ef4444;--a3:#b91c1c}
 /* hero */
 .hero{display:grid;grid-template-columns:minmax(250px,330px) 1fr;gap:var(--gap);margin-bottom:var(--gap)}
 .sello{padding:clamp(1rem,3vmin,1.6rem) clamp(1rem,3vmin,1.8rem);text-align:center;color:var(--accent);display:flex;flex-direction:column;justify-content:center}
@@ -206,7 +201,6 @@ textarea{min-height:230px;resize:vertical;line-height:1.6}
 <dialog id="dView"><div class="in" id="vBody"></div></dialog>
 <dialog id="dAudit"><div class="in" id="aBody"></div></dialog>
 <dialog id="dExport"><div class="in" id="eBody"></div></dialog>
-<dialog id="dDel"><div class="in" id="xBody"></div></dialog>
 <div id="toast" hidden role="status"></div>
 
 <script>
@@ -269,30 +263,6 @@ async function crear(data){
 async function actualizar(id,data){
   if(!online){const i=all.findIndex(r=>r.id===id);all[i]={...all[i],...data,updatedAt:new Date().toISOString()};return guardarLocal()}
   return db.collection('dictamenes').doc(id).update({...data,updatedAt:FV()});
-}
-/* Eliminación: guarda copia en "eliminados", borra el dictamen y anota su número como anulado (nunca se vuelve a asignar). Todo en un lote atómico. */
-async function eliminar(id){
-  const r=all.find(x=>x.id===id);if(!r)throw new Error('registro no encontrado');
-  const num=Number.isInteger(r.number)?r.number:null;
-  if(!online){all=all.filter(x=>x.id!==id);if(num!==null&&!anulados.includes(num))anulados.push(num);return guardarLocal()}
-  const {id:_,...datos}=r,b=db.batch();
-  b.set(db.collection('eliminados').doc(id),{...datos,eliminadoEn:FV()});
-  b.delete(db.collection('dictamenes').doc(id));
-  if(num!==null)b.set(cRef(),{anulados:firebase.firestore.FieldValue.arrayUnion(num)},{merge:true});
-  await b.commit();
-}
-function confirmarEliminar(id){
-  const r=all.find(x=>x.id===id);if(!r)return toast('Registro no encontrado','error');
-  $('xBody').innerHTML=`<div class="dh"><h2>Eliminar dictamen</h2><button class="x" data-close aria-label="Cerrar">&times;</button></div>
-  <p>Vas a eliminar el <b>dictamen N° ${r.number??'—'}/${esc(r.year)}</b> · ${esc(r.subject)} · Expte. ${esc(r.expediente)}.</p>
-  <p class="av aviso">El número quedará anulado y no se volverá a asignar.${online?' Se guarda una copia de respaldo en la colección «eliminados».':' Estás en modo local: no hay copia de respaldo.'}</p>
-  <label class="rad"><input type="checkbox" id="okDel"> Entiendo que el dictamen dejará de aparecer en el libro</label>
-  <div class="df"><button class="btn" data-close>Cancelar</button><button class="btn dang" id="bDel" disabled><i class="fa-solid fa-trash"></i> Eliminar definitivamente</button></div>`;
-  $('okDel').onchange=e=>$('bDel').disabled=!e.target.checked;
-  $('bDel').onclick=async()=>{$('bDel').disabled=true;
-    try{await eliminar(id);toast(`Dictamen N° ${r.number}/${r.year} eliminado`,'success');$('dDel').close();$('dView').close();$('dForm').close();if(!online){poblarAnios();filtrar()}}
-    catch(e){console.error(e);toast('No se pudo eliminar: '+e.message,'error');$('bDel').disabled=false}};
-  $('dDel').showModal();
 }
 const guardarLocal=()=>{try{localStorage.setItem(LOCAL,JSON.stringify(all))}catch(e){}};
 
@@ -408,7 +378,7 @@ function pintar(){
     <td class="asunto" title="${esc(r.subject)}">${esc(r.subject)}</td><td><span class="tag">${esc(r.topic)}</span></td>
     <td class="hm">${esc(r.assignedUser)}</td><td class="hm"><span class="tag ${sub?'no':'si'}">${sub?(r.firmaDefensorSubrogante?'Subrogante':'No'):'Sí'}</span></td>
     <td><b>${esc(r.expediente)}</b></td><td class="hm tenue">${fmtTs(r.createdAt)}</td>
-    <td style="white-space:nowrap">${modo==='his'?'':'<button class="ic" data-a="e" title="Editar" aria-label="Editar"><i class="fa-solid fa-pen"></i></button><button class="ic del" data-a="d" title="Eliminar" aria-label="Eliminar"><i class="fa-solid fa-trash"></i></button>'}</td></tr>`}).join('');
+    <td style="white-space:nowrap">${modo==='his'?'':'<button class="ic" data-a="e" title="Editar" aria-label="Editar"><i class="fa-solid fa-pen"></i></button>'}</td></tr>`}).join('');
   $('vacio').hidden=view.length>0;if(!view.length)$('vacio').innerHTML=msgVacio();
   $('pinfo').textContent=`Página ${page} de ${total} · ${view.length} dictámenes`;
   $('prev').disabled=page<=1;$('next').disabled=page>=total;
@@ -491,9 +461,9 @@ function ver(id){
   ${d('Firma titular',r.firmaDefensor==='No'?'No · Subrogante: '+(r.firmaDefensorSubrogante||'—'):'Sí')}${d('Expediente',r.expediente)}
   ${d('Registrado',fmtTs(r.createdAt))}${r.numeroAnterior?d('Número anterior',r.numeroAnterior):''}${r.historico?d('Origen','Histórico (solo lectura)'):''}</dl>
   <pre class="texto">${esc(r.content)}</pre>
-  <div class="df"><button class="btn" id="bCopy"><i class="fa-regular fa-copy"></i> Copiar texto</button>${r.historico?'':'<button class="btn del" id="bDelV"><i class="fa-solid fa-trash"></i> Eliminar</button><button class="btn pri" id="bEdit">Editar</button>'}</div>`;
+  <div class="df"><button class="btn" id="bCopy"><i class="fa-regular fa-copy"></i> Copiar texto</button>${r.historico?'':'<button class="btn pri" id="bEdit">Editar</button>'}</div>`;
   $('bCopy').onclick=()=>navigator.clipboard?.writeText(r.content||'').then(()=>toast('Texto copiado','success'));
-  if($('bEdit'))$('bEdit').onclick=()=>{$('dView').close();abrirForm(id)};if($('bDelV'))$('bDelV').onclick=()=>confirmarEliminar(id);$('dView').showModal();
+  if($('bEdit'))$('bEdit').onclick=()=>{$('dView').close();abrirForm(id)};$('dView').showModal();
 }
 /* ---- Exportación a PDF (jsPDF + AutoTable) ---- */
 function descFiltros(){
@@ -573,7 +543,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('vacio').onclick=e=>{const b=e.target.closest('button');if(b)b.id==='vRetry'?cargarHistorico():abrirForm()};
   $('bExport').onclick=abrirExport;
   $('bAudit').onclick=$('integ').onclick=()=>{pintarAuditoria();$('dAudit').showModal()};
-  $('rows').onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;const a=e.target.closest('[data-a]')?.dataset.a;a==='e'?abrirForm(tr.dataset.id):a==='d'?confirmarEliminar(tr.dataset.id):ver(tr.dataset.id)};
+  $('rows').onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;const a=e.target.closest('[data-a]')?.dataset.a;a==='e'?abrirForm(tr.dataset.id):ver(tr.dataset.id)};
   document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-close]'))d.close()}));
   $('form').onsubmit=guardar;
   $('form').addEventListener('input',()=>{actualizarForm();if(!editing)try{localStorage.setItem(BORRADOR,JSON.stringify(campos()))}catch(e){}});
